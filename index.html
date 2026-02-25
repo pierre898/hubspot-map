@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HubSpot Map — Services</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  --bg: #0d0e14;
+  --surface: #13141c;
+  --surface2: #1a1b26;
+  --border: #22243a;
+  --demenagement: #4ade80;
+  --debarras: #f97316;
+  --nettoyage: #38bdf8;
+  --menage: #e879f9;
+  --immo: #94a3b8;
+  --text: #e2e4f0;
+  --muted: #52546e;
+  --white: #fff;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text); height:100vh; overflow:hidden; display:flex; flex-direction:column; }
+
+header {
+  display:flex; align-items:center; gap:16px;
+  padding:12px 20px;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.brand {
+  display:flex; align-items:center; gap:8px;
+  font-family:'DM Mono',monospace; font-size:12px; letter-spacing:.08em;
+  color:var(--text);
+}
+.brand-icon {
+  width:28px; height:28px; border-radius:6px;
+  background:linear-gradient(135deg,#6366f1,#8b5cf6);
+  display:flex; align-items:center; justify-content:center; font-size:14px;
+}
+
+.stats-bar {
+  display:flex; gap:4px; margin-left:auto; align-items:center; flex-wrap:wrap;
+}
+.stat-chip {
+  display:flex; align-items:center; gap:5px;
+  padding:4px 10px; border-radius:20px;
+  border:1px solid var(--border);
+  font-family:'DM Mono',monospace; font-size:10px;
+  cursor:pointer; transition:all .2s; user-select:none;
+  position:relative;
+}
+.stat-chip.active { border-width:2px; }
+.stat-chip .dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.stat-chip.dem .dot { background:var(--demenagement); }
+.stat-chip.deb .dot { background:var(--debarras); }
+.stat-chip.net .dot { background:var(--nettoyage); }
+.stat-chip.men .dot { background:var(--menage); }
+.stat-chip.imm .dot { background:var(--immo); }
+
+.stat-chip.dem.active { border-color:var(--demenagement); color:var(--demenagement); background:rgba(74,222,128,.08); }
+.stat-chip.deb.active { border-color:var(--debarras); color:var(--debarras); background:rgba(249,115,22,.08); }
+.stat-chip.net.active { border-color:var(--nettoyage); color:var(--nettoyage); background:rgba(56,189,248,.08); }
+.stat-chip.men.active { border-color:var(--menage); color:var(--menage); background:rgba(232,121,249,.08); }
+.stat-chip.imm.active { border-color:var(--immo); color:var(--immo); background:rgba(148,163,184,.08); }
+.stat-chip:not(.active) { opacity:.6; }
+.stat-chip:not(.active):hover { opacity:1; }
+
+.count { font-weight:700; }
+
+.search-wrap {
+  position:relative; margin-left:8px;
+}
+.search-input {
+  padding:5px 12px 5px 30px;
+  border-radius:20px; border:1px solid var(--border);
+  background:var(--bg); color:var(--text);
+  font-family:'DM Sans',sans-serif; font-size:12px;
+  outline:none; width:190px; transition:border-color .2s;
+}
+.search-input:focus { border-color:#6366f1; }
+.search-icon {
+  position:absolute; left:9px; top:50%; transform:translateY(-50%);
+  font-size:12px; opacity:.4;
+}
+
+.main { flex:1; display:flex; overflow:hidden; }
+#map { flex:1; }
+
+/* Leaflet dark */
+.leaflet-container { background:#0d0e14; }
+.leaflet-tile { filter:invert(1) hue-rotate(180deg) brightness(.8) saturate(1.4) contrast(1.1); }
+.leaflet-control-zoom a { background:var(--surface)!important; color:var(--text)!important; border-color:var(--border)!important; font-size:16px!important; }
+.leaflet-control-attribution { background:rgba(13,14,20,.8)!important; color:var(--muted)!important; font-size:9px!important; }
+
+/* Popup */
+.leaflet-popup-content-wrapper {
+  background:var(--surface)!important; border:1px solid var(--border)!important;
+  border-radius:10px!important; box-shadow:0 12px 40px rgba(0,0,0,.6)!important;
+  color:var(--text)!important; padding:0!important; overflow:hidden!important;
+}
+.leaflet-popup-tip-container { display:none; }
+.leaflet-popup-content { margin:0!important; }
+.popup-inner { padding:12px 14px; }
+.popup-cat {
+  display:inline-block; padding:2px 8px; border-radius:10px;
+  font-family:'DM Mono',monospace; font-size:9px; font-weight:500;
+  letter-spacing:.06em; text-transform:uppercase; margin-bottom:6px; border:1px solid;
+}
+.popup-name { font-size:13px; font-weight:700; margin-bottom:3px; line-height:1.3; }
+.popup-loc { font-size:11px; color:var(--muted); }
+.popup-footer {
+  border-top:1px solid var(--border); padding:8px 14px;
+  display:flex; justify-content:space-between; align-items:center;
+}
+.popup-link {
+  font-family:'DM Mono',monospace; font-size:10px; cursor:pointer;
+  text-decoration:none; opacity:.8; transition:opacity .2s;
+}
+.popup-link:hover { opacity:1; text-decoration:underline; }
+
+/* Side panel */
+.panel {
+  width:300px; background:var(--surface); border-left:1px solid var(--border);
+  display:flex; flex-direction:column; flex-shrink:0;
+  transform:translateX(100%); transition:transform .28s cubic-bezier(.4,0,.2,1);
+}
+.panel.open { transform:translateX(0); }
+
+.panel-top { padding:16px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:flex-start; }
+.panel-cat-icon { width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+.panel-name { font-size:14px; font-weight:700; line-height:1.3; }
+.panel-badge {
+  display:inline-block; padding:2px 8px; border-radius:10px;
+  font-family:'DM Mono',monospace; font-size:9px; letter-spacing:.06em;
+  text-transform:uppercase; border:1px solid; margin-top:4px;
+}
+.panel-close { margin-left:auto; background:none; border:1px solid var(--border); color:var(--muted); cursor:pointer; width:26px; height:26px; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:14px; transition:all .2s; flex-shrink:0; }
+.panel-close:hover { border-color:var(--text); color:var(--text); }
+
+.panel-body { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
+.info-block { display:flex; gap:10px; align-items:flex-start; }
+.info-icon { font-size:14px; flex-shrink:0; margin-top:1px; opacity:.55; }
+.info-label { font-family:'DM Mono',monospace; font-size:9px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:2px; }
+.info-val { font-size:12px; line-height:1.4; }
+.info-link { color:#60a5fa; text-decoration:none; font-size:12px; }
+.info-link:hover { text-decoration:underline; }
+
+.panel-desc {
+  background:var(--surface2); border:1px solid var(--border); border-radius:8px;
+  padding:10px 12px; font-size:11px; color:var(--muted); line-height:1.5; font-style:italic;
+}
+
+.panel-foot { padding:14px; border-top:1px solid var(--border); }
+.btn-hs {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  width:100%; padding:10px; border-radius:8px;
+  background:linear-gradient(135deg,#6366f1,#8b5cf6); color:#fff; border:none;
+  font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px;
+  cursor:pointer; text-decoration:none; transition:opacity .2s;
+}
+.btn-hs:hover { opacity:.85; }
+
+/* Loading */
+.loader {
+  position:fixed; inset:0; background:var(--bg);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:9999;
+}
+.loader-ring { width:44px; height:44px; border:2px solid var(--border); border-top-color:#6366f1; border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.loader-text { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.08em; color:var(--muted); }
+.loader-sub { font-size:11px; color:var(--muted); }
+.loader-bar-wrap { width:200px; height:3px; background:var(--border); border-radius:3px; overflow:hidden; }
+.loader-bar { height:100%; background:#6366f1; border-radius:3px; width:0%; transition:width .3s; }
+
+/* Cluster */
+.cluster-icon {
+  background:var(--surface); border:2px solid #6366f1; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-family:'DM Mono',monospace; font-size:11px; font-weight:700; color:#6366f1;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-icon">🗺</div>
+    HubSpot MAP
+  </div>
+
+  <div class="stats-bar" id="stats-bar">
+    <div class="stat-chip dem active" onclick="toggleFilter('demenagement',this)">
+      <div class="dot"></div> <span>Déménagement</span> <span class="count" id="c-dem">—</span>
+    </div>
+    <div class="stat-chip deb active" onclick="toggleFilter('debarras',this)">
+      <div class="dot"></div> <span>Débarras</span> <span class="count" id="c-deb">—</span>
+    </div>
+    <div class="stat-chip net active" onclick="toggleFilter('nettoyage',this)">
+      <div class="dot"></div> <span>Nettoyage</span> <span class="count" id="c-net">—</span>
+    </div>
+    <div class="stat-chip men active" onclick="toggleFilter('menage',this)">
+      <div class="dot"></div> <span>Ménage</span> <span class="count" id="c-men">—</span>
+    </div>
+    <div class="stat-chip imm active" onclick="toggleFilter('immobilier',this)">
+      <div class="dot"></div> <span>Immobilier</span> <span class="count" id="c-imm">—</span>
+    </div>
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input class="search-input" id="search" placeholder="Rechercher..." oninput="doSearch(this.value)">
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <div id="map"></div>
+  <div class="panel" id="panel">
+    <div class="panel-top">
+      <div class="panel-cat-icon" id="p-icon">🏠</div>
+      <div>
+        <div class="panel-name" id="p-name">—</div>
+        <div class="panel-badge" id="p-badge">—</div>
+      </div>
+      <button class="panel-close" onclick="closePanel()">×</button>
+    </div>
+    <div class="panel-body">
+      <div class="info-block" id="pb-addr">
+        <div class="info-icon">📍</div>
+        <div><div class="info-label">Adresse</div><div class="info-val" id="p-addr">—</div></div>
+      </div>
+      <div class="info-block" id="pb-phone" style="display:none">
+        <div class="info-icon">📞</div>
+        <div><div class="info-label">Téléphone</div><div class="info-val" id="p-phone">—</div></div>
+      </div>
+      <div class="info-block" id="pb-web" style="display:none">
+        <div class="info-icon">🌐</div>
+        <div><div class="info-label">Site web</div><a class="info-link" id="p-web" href="#" target="_blank">—</a></div>
+      </div>
+      <div id="pb-desc" style="display:none">
+        <div class="info-label" style="margin-bottom:5px">Note</div>
+        <div class="panel-desc" id="p-desc">—</div>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <a class="btn-hs" id="p-hslink" href="#" target="_blank">🔗 Voir dans HubSpot</a>
+    </div>
+  </div>
+</div>
+
+<div class="loader" id="loader">
+  <div class="loader-ring"></div>
+  <div class="loader-text">Chargement des entreprises</div>
+  <div class="loader-bar-wrap"><div class="loader-bar" id="loader-bar"></div></div>
+  <div class="loader-sub" id="loader-sub">Géolocalisation en cours...</div>
+</div>
+
+<script>
+// === DATA ===
+const COMPANIES = [
+  // déménagement
+  {id:"402224167130",name:"2 M TRANSPORT",city:"Lyon",zip:"69001",desc:"Déménageur"},
+  {id:"400840371428",name:"AMSTD TRANSPORT ET DEMENAGEMENT",address:"38 BOULEVARD MAXIME GORKI",city:"VILLEJUIF",zip:"94800",desc:"3 camions 20m3"},
+  {id:"394130488566",name:"FRENCH AZUR DEMENAGEMENT",address:"12 AVENUE DE L'EST",city:"VALLAURIS",zip:"06220",desc:"3 camions 20m3 équipés"},
+  {id:"387893372148",name:"Azur déménagement",city:"NICE",zip:"06000",desc:"30m3/20m3/7m3"},
+  {id:"388701118702",name:"VGV DEMENAGEMENT",city:"EYBENS",zip:"38320",desc:"30m3 // 2 personnes"},
+  {id:"388662657262",name:"MOVENS TRANSPORT",city:"Alligny-Cosne",zip:"58200",desc:"2 camions 20m3 // région"},
+  {id:"385757282545",name:"France-Dem",address:"33 RUE DE VILLEMONTAIS",city:"ROANNE",zip:"42300",phone:"0675834038",website:"https://www.france-dem.com/",desc:"Déménagement // 4 VL"},
+  {id:"385740522695",name:"FEATRANSPORT HDJ",city:"Savenay",zip:"44260",desc:"débarras + déménagements"},
+  {id:"394600753376",name:"LEBLIC ROUEN (CITELIV ROUEN)",city:"ROUEN",zip:"76100",desc:"4 20m3 // 2 12m3 rayon 76+27"},
+  {id:"393094426830",name:"Vitatrans",city:"SAINT-VIT",zip:"25410",website:"www.vitatrans.fr",desc:"petit volume"},
+  {id:"393769363688",name:"RINATIR",city:"GRAND-COURONNE",zip:"76530",desc:"un camion 20m3"},
+  {id:"400009901245",name:"HIPPOS TRANS",city:"TOURS",zip:"37200",desc:"20m3/14m3/12m3/6m3 autour 37000"},
+  {id:"371979016405",name:"rym demenagement",city:"BONDY",zip:"93140",desc:"2x30m3 + 2x20m3 + monte meuble"},
+  {id:"370821465301",name:"ba7 logistique",city:"SAINT-ETIENNE",zip:"42100",desc:"1 camion 20m3"},
+  {id:"370024037589",name:"TDS demenagement",city:"Pérenchies",zip:"59840",desc:"déménagement"},
+  {id:"370024024269",name:"MS TRANSPORT",city:"HERBLAY-SUR-SEINE",zip:"95220",desc:"3 camions de 20m3"},
+  {id:"372264518885",name:"Mardel Déménagements Transports",city:"Guénin",zip:"56150",desc:"3 poids lourd + 4 VL 3.5T"},
+  {id:"370023935212",name:"Plane demenagements",city:"CEBAZAT",zip:"63118",website:"www.plane-demenagements.fr",desc:"poids lourd, garde meuble, monte meuble"},
+  {id:"369957307608",name:"ULYSSE DEMENAGEMENTS",city:"LEGUEVIN",zip:"31490",website:"www.ulysse-demenagements.com",desc:"2x20m3 + débarras"},
+  {id:"366938019041",name:"Transports déménagements Corbier",city:"ALLEGRE-LES-FUMADES",zip:"30500",desc:"2 camions 22m3"},
+  {id:"361279216856",name:"Kbr Dem",city:"Villepinte",zip:"93420",desc:"déménagement"},
+  {id:"361761052895",name:"Onyva Transport",city:"Aubervilliers",zip:"95000",desc:"2 camions 20+30"},
+  {id:"348290816237",name:"Hyper Express",city:"NANTERRE",zip:"92000",desc:"déménageur Pro"},
+  {id:"350061523149",name:"TOUTRANS",city:"ORLEANS",zip:"45100",desc:"transport et déménagement toute la france"},
+  {id:"306170675413",name:"BeauLaigue Demenagment",address:"Rue du Moulin Picon",city:"L'ETRAT",zip:"42580",phone:"+33610720187",website:"www.demenagement-beaulaigue.com",desc:"20 camions tous volumes / international"},
+  {id:"303037914355",name:"ASV Déménagement",city:"GAP",zip:"05000",website:"www.asv-demenagement.fr",desc:"3 camions de 30m3 Provence"},
+  {id:"300317053160",name:"FTDEM",city:"MEYREUIL",zip:"13590",phone:"+33484496656",website:"https://www.ftdem.com",desc:"déménagement + garde meuble national+international"},
+  {id:"297796587706",name:"TLS Europe",city:"Saint leu la forêt",zip:"95320",website:"www.tlseurop.fr",desc:"3 VL International"},
+  {id:"285101128894",name:"DROP IT",city:"LILLE",zip:"59000",desc:"société de déménagement Lille"},
+  {id:"283695173846",name:"Iwi transports",city:"Argenteuil",zip:"95100",website:"Iwitransports.fr",desc:"2 camions 22 et 14 M3 IDF"},
+  {id:"256542195955",name:"Move-Express",city:"PARIS",zip:"75008",desc:"3 camions 20m3 IDF+51/60/62"},
+  {id:"255907691747",name:"PACK SERVICES",city:"MONTMORENCY",zip:"95160",desc:"VL+PL IDF+Lyon"},
+  {id:"249838903530",name:"A2M TRANSPORT",city:"MASSY",zip:"91300",desc:"10 camions IDF"},
+  {id:"249843099874",name:"AMG ALPES DEMENAGEMENT",city:"ECHIROLLES",zip:"38130",desc:"Déménagement + débarras 38"},
+  {id:"244815202493",name:"MDN DEMENAGEMENT",city:"MARSEILLE",zip:"13013",desc:"20m3 camion équipé"},
+  {id:"244604298429",name:"A.M IGNACE DEMENAGEMENT",city:"CLAIRA",zip:"66530",desc:"Déménagement 66 - 20m3"},
+  {id:"242227585237",name:"Groupadem",city:"VANDŒUVRE-LES-NANCY",zip:"54500",desc:"déménageur"},
+  {id:"241540415677",name:"Trans 62",city:"Libercourt",zip:"62820",desc:"Déménagement"},
+  {id:"237694421240",name:"Mou & You transport",city:"Béziers",zip:"34500",phone:"+33766114850",website:"mouyoutransports.fr",desc:"Occitanie 2 camions 25+30m3"},
+  {id:"237723761893",name:"Douleb transport",city:"PARIS",zip:"75019",desc:"8 camions national + Europe"},
+  {id:"235755411665",name:"LES DEMENAGEURS GIRONDINS",city:"PESSAC",zip:"33600",website:"demenageursgirondins.com",desc:"déménagement Bordeaux"},
+  {id:"235077224638",name:"Imotrans",city:"AULNAY-SOUS-BOIS",zip:"93600",website:"www.imo-trans.eu",desc:"déménageur+gardemeuble 6 camions"},
+  {id:"230698727619",name:"LAROUSSI YOUSSEF (MR PROPRE)",city:"BAYONNE",zip:"64100",desc:"déménagement + débarras Pau"},
+  {id:"217690333419",name:"Rayouss Transport",city:"ALFORTVILLE",zip:"94140",desc:"déménageur Paris"},
+  {id:"217690197215",name:"DEMENAGEMENT DE PETRICONI",city:"BORGO",zip:"20290",phone:"+33495321336",website:"www.demenagements-depetriconi.fr",desc:"Déménagement CORSE"},
+  {id:"192951615727",name:"Les Déménageurs du Sud",city:"Agen",zip:"47000",desc:"Déménagements France et Europe"},
+  {id:"192320745662",name:"ANI Déménagement Rhône Alpes",city:"Sevrier",zip:"74320",phone:"+33420981581",desc:"déménagement"},
+  {id:"192179217617",name:"Les Pro Du Tetris",city:"Montpellier",zip:"34070",phone:"+33652030561",website:"www.lesprodutetris.fr",desc:"plusieurs 30m3"},
+  {id:"190513810672",name:"Fany transport",city:"Strasbourg",zip:"67200",desc:"2 camions 15/22m3"},
+  {id:"187625825487",name:"KAR TRANSPORTS",city:"PARIS",zip:"75012",desc:"déménagement camion 20m3"},
+  {id:"187607520494",name:"Amg Alpes Déménagement",city:"Échirolles",zip:"38130",desc:"3 camions 20,25 et 30m3"},
+  {id:"183210909903",name:"GENESIS DEMENAGEMENT",city:"CASTELNAU-LE-LEZ",zip:"34170",phone:"+33686119732",website:"www.genesis-demenagement.fr",desc:"déménageur Montpellier"},
+  {id:"183210771677",name:"Arte Demenagement",city:"CLAIX",zip:"38640",website:"www.arte-demenagement.fr",desc:"déménageur spécialiste Allemagne-France"},
+  {id:"163898501358",name:"BONJOUR DEMENAGEMENT",city:"LAVAL",zip:"53000",desc:"DEMENAGEMENT"},
+  {id:"163898344688",name:"Mazat Transport",city:"NICE",zip:"06100",phone:"+330762298814",website:"mazatdemenagementettransports.fr",desc:"Déménagement sur Nice"},
+  {id:"158431344826",name:"Macé Demenagement",city:"MORDELLES",zip:"35310",website:"www.bretagne-mace-demenagement.com",desc:"déménageurs sur Bretagne"},
+  {id:"158416207058",name:"KTK Transport et Déménagement",city:"BROUSSES-ET-VILLARET",zip:"11390",desc:"déménageurs Carcassonne"},
+  {id:"158238471406",name:"STORY DEM",city:"PARIS",zip:"75017",desc:"déménagement Paris"},
+  {id:"156968624314",name:"PPDF transport et déménagement",city:"Ivry-sur-Seine",zip:"94200",website:"www.demenagement-garnier.fr",desc:"Transports et déménagements IDF"},
+  {id:"149828812012",name:"Go Trans Dem",city:"CRETEIL",zip:"94000",website:"gotransdem.fr",desc:"30+2*20m3"},
+  {id:"145010651365",name:"AMINI TRANSPORT",city:"ATHIS-MONS",zip:"91200",website:"aminitransport.fr",desc:"Déménageur IDF"},
+  {id:"143809068278",name:"DEMENAGEMENT CHRONO SERVICE",city:"ORLY",zip:"94310",desc:"Déménageur IDF"},
+  {id:"141588928720",name:"DEMENAGEMENT RAPIDE",city:"TARASCON",zip:"13150",desc:"Transport déménagement -3t5"},
+  {id:"137678622945",name:"NEXTDEM",city:"LA VILLE-AUX-DAMES",zip:"37700",website:"nextdem.fr",desc:"Déménageur Tours 37000"},
+  {id:"136018157799",name:"Dolydem Demenagement",city:"Vernouillet",zip:"78540",website:"dolydem.fr",desc:"déménageur Paris toute la France"},
+  {id:"132195032281",name:"SPEED 59",city:"LILLE",zip:"59800",desc:"déménageur Lille"},
+  {id:"132194943180",name:"RAYANDEM54",city:"VANDŒUVRE-LES-NANCY",zip:"54500",website:"www.rayandem54.fr",desc:"54 monte meuble + box de stockage"},
+  {id:"132194728178",name:"AVI DEMENAGEMENT",city:"GRENOBLE",zip:"38000",desc:"33m3+25m3 plus garde meubles"},
+  {id:"129062030527",name:"OURA TRANSPORT",city:"NEUILLY-SUR-SEINE",zip:"92200",desc:"travaille 08-02-59"},
+  {id:"129061733593",name:"SAM'DEMENAGE",city:"BORDEAUX",zip:"33000",website:"www.samdemenage.f",desc:"déménageur Bordeaux"},
+  {id:"128740626650",name:"AIR DEMENAGEMENT",city:"MERIGNAC",zip:"33700",website:"air-demenagement.fr",desc:"déménageurs Bordeaux"},
+  {id:"121780954359",name:"T2M Demenagement",city:"Dagneux",zip:"01120",website:"www.t2m-demenagement.com",desc:"grande société 01 et 77"},
+  {id:"121377690872",name:"TN SERVICES EXPRESS",city:"ROUEN",zip:"76100",desc:"déménageur Normandie"},
+  {id:"118928828625",name:"SO TRANSPORT",city:"TOURNEFEUILLE",zip:"31170",desc:"20m3+12m3"},
+  {id:"118086935786",name:"Sos Transport Nancy",city:"Nancy",zip:"54100",desc:"Déménagement Grand Est"},
+  {id:"116472661241",name:"West Dem",city:"HENVIC",zip:"29670",website:"www.westdem.fr",desc:"garde meuble + monte meuble Bretagne"},
+  {id:"116473243858",name:"HV TRANSPORT DEMENAGEMENT",city:"CHOMERAC",zip:"07210",desc:"poids lourd 70m3"},
+  {id:"115030013126",name:"SCS Déménagement",city:"Issy-les-Moulineaux",zip:"92130",website:"scsdemenagement.fr",desc:"déménagement et débarras 92"},
+  {id:"113895441651",name:"S&S Déménagement",city:"Lançon-Provence",zip:"13680",desc:"Déménageur Marseille et Sud"},
+  {id:"107832761572",name:"RE MOVE",city:"QUINCIEUX",zip:"69650",desc:"3 camions 11/6/20m3"},
+  {id:"106660989120",name:"MCT DEMENAGEMENT",city:"JARNAGES",zip:"23140",website:"mctdemenagement.fr",desc:"transport déménagement Limousin France étranger"},
+  {id:"107115043005",name:"AG EXPRESS",city:"Sallaumines",zip:"62430",desc:"Déménagement 80-59-60-02"},
+  {id:"105393127632",name:"LOCADEM",city:"SAINT-GENIES-DE-MALGOIRES",zip:"30190",desc:"déménagement"},
+  {id:"101413734603",name:"DC CASH",city:"AMIENS",zip:"80080",desc:"2 camions 20m3 Hauts de France"},
+  {id:"99997896929",name:"aldademenagement.fr",city:"Montreuil",zip:"93100",website:"aldademenagement.fr",desc:"3 camions de 30 M3"},
+  {id:"99211835599",name:"MD demenagement",city:"OSNY",zip:"95520",desc:"déménageur 34+12+11+81+30"},
+  {id:"98757894386",name:"dempro.fr",city:"Montmagny",zip:"95360",website:"dempro.fr",desc:"5 camions"},
+  {id:"90480958681",name:"LEDATRANS",city:"ROMAINVILLE",zip:"93230",desc:"déménageurs Lille-Paris-Caen"},
+  {id:"88760642752",name:"GOURAYA DEMENAGEMENT",city:"Antony",zip:"92160",website:"gouraya-demenagement.fr",desc:"déménagement professionnels et particuliers"},
+  {id:"88198691023",name:"H2logistique",city:"Paris",zip:"75014",website:"h2logistique.fr",desc:"Paris-Lyon-Lille-Bordeaux-Toulouse-Marseille"},
+  {id:"86851548409",name:"demenagement-ddtf",city:"SAINT-GEORGES-D'ORQUES",zip:"34680",website:"demenagement-ddtf.com",desc:"société de déménagement sur IDF"},
+  {id:"85684751609",name:"TRANSDEM 66",city:"Cabestany",zip:"66330",website:"transdem66.fr",desc:"déménagement Perpignan"},
+  {id:"83323802852",name:"Les Mastodontes",city:"Paris",zip:"75008",website:"mastodontes-transports.fr",desc:"6 (30/35m3) Ile de France"},
+  {id:"83222787301",name:"alfa-services51.com",city:"Reims",zip:"51100",website:"alfa-services51.com",desc:"20+15+6m3 toute la France"},
+  {id:"83205663986",name:"LMJ PACA TRANSPORT",city:"PLAN-D'AUPS-SAINTE-BAUME",zip:"83640",desc:"Var 83+13"},
+  {id:"72890522818",name:"ATLANTIQUE TRANSPORT EXPRESS",city:"Orvault",zip:"44700",desc:"déménagement + débarras + nettoyage 44-35-49"},
+  {id:"63534838979",name:"Days Transport",city:"la valette Du var",zip:"83160",desc:"Nice et le Sud"},
+  {id:"61010895049",name:"TRANSPORTS DUBUS",city:"BEAUMONT-EN-BEINE",zip:"02300",desc:"60+20+10m3"},
+  {id:"56694179041",name:"Monte meuble compagnie Dijon",city:"Troyes",zip:"10000",website:"monte-meublesetcompagnie.fr",desc:"monte meuble"},
+  {id:"55812636903",name:"Trans Lider Déménagement",city:"Ris Orangis",zip:"91130",website:"transliderdemenagement.fr",desc:"2 VL 14+25m3 et 2 camions 50+60m3"},
+  {id:"53890710753",name:"AAO Transports",city:"Rueil-Malmaison",zip:"92500",desc:"déménageur France + DOM TOM"},
+  {id:"52768819415",name:"Plaza Demenagement",city:"Marseille",zip:"13001",phone:"+33751343034",website:"plazademenagement.fr",desc:"services de déménagement"},
+  {id:"51855050947",name:"flash-livraison.com",city:"Champs-sur-Marne",zip:"77420",website:"flash-livraison.com",desc:"transport et déménagement France"},
+  {id:"51855042763",name:"LESOURD ANTOINE",city:"SAINT-BERTHEVIN",zip:"53940",desc:"débarras vide maison déménagement"},
+  {id:"51414890723",name:"Riviera Déménagement",city:"Le cannet",zip:"06110",desc:"déménagement local et international"},
+  {id:"49761731822",name:"easy2move",city:"Saint-Priest",zip:"69800",website:"easy2move.fr",desc:"2 camions 20 et 22 M3"},
+  {id:"49757416637",name:"MELLITA TRANS",city:"LES ULIS",zip:"91940",desc:"3 camions 20m3 35-56-22-44-53"},
+  {id:"45973021892",name:"Chris Dem 31",city:"EAUNES",zip:"31600",phone:"+33626461282",website:"chrisdem31.com",desc:"31-09-66-11"},
+  {id:"41354893504",name:"Meilleur Déménageur à Nancy - CK Transport",city:"CHAMPENOUX",zip:"54280",website:"ck-transport.fr",desc:"7x20m3 Nancy"},
+  {id:"40194542799",name:"DEMENAGEMENT NORMANDIE",city:"Saint-Jacques sur Darnétal",zip:"76160",website:"demenagementnormandie.fr",desc:"3 VL"},
+  {id:"36287402177",name:"Eagle Europe Services",city:"Aubervilliers",zip:"93001",website:"eagle-europe.fr",desc:"last-mile delivery et déménagement"},
+  {id:"34583558338",name:"Mouv & Log",city:"Blagnac",zip:"31700",website:"mouvandlog.com",desc:"déménagement logistique professionnels"},
+  {id:"34425370811",name:"my way transport",city:"Nancy",zip:"54130",desc:"déménageur 54"},
+  {id:"33889162464",name:"ABB express",city:"lyon",zip:"69007",desc:"déménageur Lyon"},
+  {id:"33889045691",name:"Cedric Services",city:"Caumont-l'Éventé",zip:"14240",desc:"déménagement 14"},
+  {id:"21348437178",name:"les dem du sud ouest",city:"Gradignan",zip:"33170",website:"lesdemenageursdusudouest.fr",desc:"déménagement France, départ Sud Ouest"},
+  {id:"20034278871",name:"SIRCA DEMENAGEMENT",city:"Blagnac",zip:"31700",website:"sirca-demenagement.fr",desc:"déménagement local régional national 31000"},
+  {id:"18902281147",name:"SC Express Déménagement",city:"Paris",zip:"93430",website:"scexpressdemenagement.com",desc:"déménagements nationaux et internationaux"},
+  {id:"18616697032",name:"ACS moving",city:"paris",zip:"94800",desc:"Paris et Alentours"},
+  {id:"16926794172",name:"les déménageurs européens",city:"VILLEURBANNE",zip:"69100",phone:"+33695838174",website:"lesdemenageurseuropeens.net",desc:"Europe et international"},
+  {id:"16926771913",name:"Transcausse Demimpex",city:"Marseille",zip:"13016",phone:"+33 4 91 13 15 28",website:"tddem.fr",desc:"spécialiste déménagement international 30 ans"},
+  {id:"16684454899",name:"OLSYM DEMENAGEMENT",city:"Macon",zip:"71000",phone:"+33780748962",website:"olsymdemenagement.fr",desc:"1x20m3 + 1x27m3 rayon 300km"},
+  {id:"16617309146",name:"Lutece déménagement",city:"Montereau Fault Yonne",zip:"77130",phone:"+33611689153",desc:"15-20-30-35-40 M3"},
+  {id:"16607987704",name:"Aux Déménageurs Méditerranéens",city:"La Garde",zip:"83130",website:"www.demenageurs-mediterraneens.com",desc:"65 ans expérience déménagement"},
+  {id:"15435372499",name:"BST Express",city:"Saclay",zip:"91400",desc:"transports France et Europe"},
+  {id:"14922089191",name:"tslogistics.ch",city:"Meyrin",zip:"1217",website:"tslogistics.ch",desc:"Suisse + véhicules 30+14m3"},
+  {id:"14817979589",name:"JP FARGUES",city:"Portet-sur-Garonne",zip:"31120",website:"www.jp-fargues.com",desc:"3x20m3 + 2x5m3 Occitanie+international"},
+  {id:"14570076632",name:"Déménagements Giraud",city:"Vaulx-en-Velin",zip:"69120",phone:"+33611142512",desc:"40 camions garde meuble monte meuble"},
+  {id:"13652023528",name:"Tremblaye Déménagements",city:"Saint-Saturnin",zip:"72650",website:"agence.fidem-tremblaye.com",desc:"50 ans déménagement France"},
+  {id:"13516407495",name:"France Déménagement",city:"Chambéry",zip:"73000",website:"france-demenagement.group",desc:"déménagement local national international"},
+  {id:"13442349559",name:"demenageurs 63",city:"Cébazat",zip:"63118",website:"demenageurs63.com",desc:"10 et 25 M3"},
+  {id:"13423380419",name:"Déménagement La fourmi rose",city:"Toulouse",zip:"31200",desc:"25m3 + 10m3"},
+  {id:"12633614783",name:"Demelogis",city:"Nîmes",zip:"30900",desc:"30+84+13"},
+  {id:"12929720274",name:"AIMABLE DEMENAGEMENT",city:"Paris",zip:"75016",website:"aimable-dem.fr",desc:"déménagement IDF et régions"},
+  {id:"12897612986",name:"Fidess-Demenagement",city:"carriere sur seine",zip:"78420",website:"fidess-demenagement.fr",desc:"déménagement 10 ans d'expérience"},
+  {id:"12674973932",name:"Alteka Déménagements",city:"puilboreau",zip:"17138",website:"demenagement-alteka.com",desc:"petits volumes 17-85"},
+  {id:"13090738630",name:"JP Services",city:"Bourbourg",zip:"59630",desc:"nettoyage + débarras + déménagement 59+62+80"},
+  {id:"26903306441",name:"AEN DEMENAGEMENT",city:"Grenoble",zip:"38100",phone:"+33664887952",website:"demenagements-grenoble.fr",desc:"Monte meuble 3 camions"},
+  {id:"26180623566",name:"GASCON DEMENAGEMENT",city:"Perpignan",zip:"66000",website:"demenagementgascon.com",desc:"déménagement depuis 1957"},
+  {id:"25254495453",name:"EPDEM",city:"Saint-Jean-Pla-de-Corts",zip:"66490",website:"epdem.fr",desc:"location de camions pour déménagements"},
+  {id:"16714537961",name:"DGM Veron Grauer",city:"Genève",zip:"1214",phone:"+41 22 732 64 40",website:"veron-grauer.ch",desc:"déménagement Genève 150 ans"},
+  {id:"14817975517",name:"tiptop-demenagement",city:"Geneve",zip:"1201",website:"www.tiptop-demenagement.ch",desc:"déménagement, débarras, nettoyage Genève"},
+  {id:"14496828115",name:"Africa Move",city:"Dakar",zip:"0000",website:"www.africa-move.com",desc:"déménagement international Afrique"},
+  {id:"29502903504",name:"the Swiss Moving Company",city:"Plan-les-Ouates",zip:"1228",website:"thesmc.com",desc:"spécialiste relocation Suisse et international"},
+  {id:"91348698321",name:"Les Déménagements NESSI",city:"Nouvoitou",zip:"35410",website:"lesdemenagementsnessi.fr",desc:"solutions de déménagement"},
+  {id:"92025802979",name:"Collet Déménagements",city:"Fougères",zip:"35300",website:"collet-demenagements.fr",desc:"déménagement Fougères région Rennes"},
+  {id:"79626245320",name:"Martinique Déménagements",city:"Ducos",zip:"97224",website:"martinique-demenagements.fr",desc:"déménagement Martinique"},
+  {id:"94858601674",name:"Cmontransport",city:"Villeneuve d'Ascq",zip:"59650",website:"cmontransport.com",desc:"Hauts de France"},
+  {id:"94802698450",name:"MBCH LOGISTIC",city:"AULNAY-SOUS-BOIS",zip:"93600",phone:"+33482329251",desc:"garde meubles + déménageurs France Europe"},
+  {id:"199649696980",name:"CURY PIERRE (DEMENAGEMENT CURY)",city:"BAIS",zip:"35680",website:"demenagement-cury.fr",desc:"déménagement + débarras Bretagne"},
+  {id:"199606841568",name:"The Movers",city:"Region Parisienne",zip:"78000",website:"the-movers.eu",desc:"1 camion 20m3"},
+  {id:"330363220190",name:"UNIMOVE",city:"PORTET-SUR-GARONNE",zip:"31120",desc:"groupe UNIMOVE"},
+  {id:"326630122709",name:"ANYR TRANS & DEMENAGEMENT",city:"CHATENAY-MALABRY",zip:"92290",desc:"IDF"},
+  {id:"338689014007",name:"x dem test",city:"Lyon",zip:"69520",desc:"3 camions 20m3"},
+  {id:"77176889530",name:"Les Porteurs Parisiens",city:"Villepinte",zip:"93420",website:"les-porteurs-parisiens.fr",desc:"transport objets lourds volumineux Paris IDF"},
+  {id:"83078361328",name:"VF NET",city:"Grenoble",zip:"38100",phone:"+33636469538",desc:"débarras + nettoyage Grenoble"},
+  {id:"175158909172",name:"ALPES GRENOBLE DEMENAGEMENT",city:"Grenoble",zip:"38100",desc:"3 camions longues distances"},
+  {id:"175288901865",name:"SARI Déménagement Transport",city:"Annemasse",zip:"74100",phone:"+33698525975",desc:"2 camions 20m3 départ 74"},
+  {id:"176656476397",name:"DMAX LYON (GENAS)",city:"Genas",zip:"69740",desc:"déménagement + import/export"},
+  {id:"176656465139",name:"TRANSAXE 69",city:"Lyon",zip:"69003",desc:"déménagement"},
+  {id:"180039142611",name:"TRANS ISMA EXPRESS",city:"SAINT-ETIENNE",zip:"42100",desc:"longue distances 35+20+15m3"},
+  {id:"181821860064",name:"GO DELIVERY",city:"MARSEILLE",zip:"13012",desc:"déménagement"},
+  {id:"209299132627",name:"Rokket",city:"Marseile",zip:"13003",desc:"déménageur"},
+  {id:"238694421240",name:"Mou & You transport",city:"Béziers",zip:"34500",phone:"+33766114850",website:"mouyoutransports.fr",desc:"Occitanie 2 camions"},
+
+  // débarras
+  {id:"388701231346",name:"C&N Services",city:"Canet en Roussillon",zip:"66140",desc:"Débarras + Nettoyage"},
+  {id:"380606058740",name:"DESINF'EXTREME",city:"Bergesserin",zip:"71250",desc:"débarras et nettoyage"},
+  {id:"373894984916",name:"Hexadebarras",city:"GRENOBLE",zip:"38000",website:"www.hexadebarras.com",desc:"débarras sur toute la france"},
+  {id:"282640845042",name:"Nejjari services",city:"Avignon",zip:"84000",desc:"Débarras + nettoyage"},
+  {id:"225636546788",name:"Debarasseur Luzolo",city:"Paris",zip:"75001",desc:"débarras"},
+  {id:"191092473030",name:"Soliman EL BAHI",city:"MONTPELLIER",zip:"34000",desc:"débarras"},
+  {id:"179768262884",name:"Le débarras de province",city:"Brest",zip:"29200",desc:"débarras"},
+  {id:"178807859412",name:"WeberTransport Multiservices",city:"Saint-Ouen-sur-Seine",zip:"93400",desc:"débarras"},
+  {id:"178802545853",name:"ARM LABBADIE",city:"SENLIS",zip:"60300",desc:"Débarras"},
+  {id:"171829498046",name:"Maison Débarras KJP",city:"Ingré",zip:"45140",desc:"DEBARRAS 45,28,41,18,91,77"},
+  {id:"171754750150",name:"BENOIT DEBARRAS",city:"Charente",zip:"16000",desc:"DEBARRAS 16,33,17"},
+  {id:"171743160560",name:"COUDEREAU CLEMENT - Brocante - Débarras",city:"Marmagne",zip:"18500",desc:"Débarras suite décès"},
+  {id:"170383232200",name:"DEBARRAS SOLUTION",city:"VILLEURBANNE",zip:"69100",desc:"débarras"},
+  {id:"163898617071",name:"On Débarrasse Le Mans",city:"La Chapelle-Saint-Aubin",zip:"72650",desc:"débarras"},
+  {id:"163898531029",name:"Débarras Organisé",city:"Saint-Philbert-de-Grand-Lieu",zip:"44310",desc:"DEBARRAS"},
+  {id:"156403000510",name:"SAS GV32",city:"BEAUMONT",zip:"32100",desc:"débarras"},
+  {id:"156550328524",name:"Débarrassure 06",city:"Tourrette-Levens",zip:"06690",website:"www.debarrassure.com",desc:"débarras et nettoyage"},
+  {id:"130786595051",name:"MDD débarras",city:"VITRY-SUR-SEINE",zip:"94400",desc:"Débarrasseur"},
+  {id:"100417118426",name:"David GAUGLIN",city:"ERMENONVILLE-LA-GRANDE",zip:"28120",desc:"débarrasseur"},
+  {id:"98757916917",name:"Anthony DAVID",city:"DOMLOUP",zip:"35410",desc:"Débarasseur"},
+  {id:"97461355733",name:"Abvintage-Debarras",city:"VIC-LE-COMTE",zip:"63270",desc:"Débarasseur et nettoyeur"},
+  {id:"96534288606",name:"Débarras Auvergne",city:"Clermont-Ferrand",zip:"63000",desc:"débarras + nettoyage"},
+  {id:"106524957916",name:"DEBARRAS TRENTE SIX",city:"SAINT-MAUR",zip:"36250",desc:"Débarras et revente"},
+  {id:"116473381068",name:"Nicolat PIAT",city:"BORDEAUX",zip:"33000",phone:"+330652925248",desc:"Débarrasseur"},
+  {id:"116472640757",name:"AE Services SARL",city:"Hésingue",zip:"68220",desc:"DÉBARASSEUR"},
+  {id:"122219898045",name:"Vintage 73",city:"Poncin",zip:"01500",desc:"débarrasseur"},
+  {id:"130926485694",name:"Express Décor",city:"Saint-Raphaël",zip:"83700",desc:"débarras et nettoyage"},
+  {id:"143818837195",name:"BESSA DÉBARRAS Bessa",city:"NANTERRE",zip:"92000",desc:"Débarras"},
+  {id:"145635808492",name:"Houssam taiatat",city:"Toulouse",zip:"31100",desc:"déménagement + débarras"},
+  {id:"148712361208",name:"GD services",city:"Liévin",zip:"62800",desc:"débarras et nettoyage 59"},
+  {id:"163898531029",name:"Débarras Organisé",city:"Saint-Philbert-de-Grand-Lieu",zip:"44310",desc:"DEBARRAS"},
+  {id:"172433561840",name:"FREDERIC MESUREUR",city:"CHER",zip:"18000",desc:"DEBARRAS"},
+  {id:"172433507546",name:"Gdg Multiservices",city:"Aulnay-sous-Bois",zip:"93600",desc:"Débarras et nettoyage 51,60,93"},
+  {id:"27057379553",name:"Solution Débarras",city:"valence",zip:"26000",desc:"débarrasseur"},
+  {id:"76916281590",name:"Société Folliday's",city:"École-Valentin",zip:"25480",desc:"Débarrasseur"},
+  {id:"77745762526",name:"Association Help Familles",city:"SARTROUVILLE",zip:"78500",desc:"accompagnement + débarras + petit dem"},
+  {id:"77932653796",name:"AK-SERVICES",city:"MONTFERMEIL",zip:"93370",desc:"Débarras et nettoyage"},
+  {id:"90425071828",name:"D.Bara",city:"Chambery",zip:"73000",desc:"débarrasseur"},
+  {id:"175288932581",name:"Haute Savoie Débarras",city:"HAUTE SAVOIE",zip:"74000",desc:"DÉMÉNAGEMENT ET DÉBARRAS"},
+  {id:"13021894646",name:"Max Vide Tout",city:"Uccle",zip:"1180",desc:"Débarras - vide maison - grenier"},
+  {id:"16617272765",name:"Dylan débarras",city:"gondponotouvre",zip:"16160",website:"www.dylan-debarras.fr",desc:"débarras 16+86+17+79"},
+  {id:"19264823272",name:"GK24",city:"dordogne",zip:"24000",website:"gk-24.fr",desc:"débarras et déménagement 12m3"},
+  {id:"97782827205",name:"Societe h2h nettoyage",city:"Montpellier",zip:"34000",desc:"débarras et nettoyage"},
+  {id:"100135611591",name:"PROZALYS SERVICE",city:"SOTTEVILLE LES ROUEN",zip:"76300",desc:"nettoyage et débarras"},
+  {id:"173084199154",name:"IMPRO SERVICES",city:"ROUEN",zip:"76100",desc:"DÉBARRAS suite décès + diogène"},
+  {id:"13090738630",name:"JP Services (deb)",city:"Bourbourg",zip:"59630",desc:"nettoyage + débarras 59+62+80"},
+
+  // nettoyage
+  {id:"163211953351",name:"GENERALE DES SERVICES AVIGNON",city:"Les Angles",zip:"30133",desc:"NETTOYAGE (SAP)"},
+  {id:"163236995276",name:"AFONNETTOYAGE",city:"PERPIGNAN",zip:"66000",desc:"NETTOYAGE"},
+  {id:"163211680984",name:"NC NETTOYAGE 66",city:"SAINT-ESTEVE",zip:"66240",desc:"NETTOYAGE"},
+  {id:"163211673788",name:"Artisan Nettoyage",city:"st germain Cogles",zip:"35133",desc:"Débarras + nettoyage façades"},
+  {id:"163236894922",name:"ABC NETTOAYE GIMENEZ 66",city:"PERPIGNAN",zip:"66000",desc:"NETTOYAGE"},
+  {id:"163000316106",name:"CLEAN FRESH",city:"Nîmes",zip:"30900",desc:"NETTOYAGE"},
+  {id:"162988799196",name:"OCLEAN SUD",city:"Nîmes",zip:"30900",desc:"NETTOYAGE tout type sauf suite décès"},
+  {id:"162968400105",name:"SO PROP",city:"Marseille",zip:"13015",desc:"NETTOYAGE"},
+  {id:"162404669660",name:"URGENCE NETTOYAGE",city:"Avignon",zip:"84000",desc:"NETTOYAGE"},
+  {id:"162404639969",name:"MBM PROPRETE ET SERVICES",city:"Avignon",zip:"84000",desc:"NETTOYAGE, débarras, déménagement"},
+  {id:"160758417638",name:"SAMSIC FACILITY LE HAVRE",city:"Montivilliers",zip:"76290",desc:"nettoyage"},
+  {id:"161779727559",name:"PROCLEAN",city:"LE HAVRE",zip:"76600",desc:"nettoyage et débarras"},
+  {id:"161779628230",name:"SNSAP Services",city:"Sotteville-lès-Rouen",zip:"76300",desc:"NETTOYAGE"},
+  {id:"160758249681",name:"Plm nettoyage rouen",city:"Rouen",zip:"76000",desc:"nettoyage"},
+  {id:"160758221048",name:"Les Pros du Propre Nettoyage Paris Sud",city:"Corbeil-Essonnes",zip:"91100",desc:"NETTOYAGE"},
+  {id:"160758206709",name:"O NETTOYAGE ROUEN",city:"Rouen",zip:"76000",desc:"nettoyage"},
+  {id:"160327769334",name:"Properis Nettoyage",city:"Lille",zip:"59800",desc:"nettoyage"},
+  {id:"160121924828",name:"société AR nettoyage",city:"LA PENNE-SUR-HUVEAUNE",zip:"13821",desc:"nettoyage"},
+  {id:"160235803851",name:"BEL NETTOYAGE",city:"Marseille",zip:"13006",desc:"NETTOYAGE"},
+  {id:"160121850090",name:"SFM - Société Française Multi-services",city:"Aix-en-Provence",zip:"13290",desc:"NETTOYAGE"},
+  {id:"158582883527",name:"PRO IMPEC Dunkerque",city:"Coudekerque-Branche",zip:"59210",desc:"nettoyeur"},
+  {id:"159222015219",name:"AXEO Services",city:"Lille",zip:"59800",desc:"nettoyage"},
+  {id:"159221980384",name:"Propre Addict",city:"Villeneuve-d'Ascq",zip:"59493",desc:"nettoyage"},
+  {id:"158554932473",name:"Cleango Services Nettoyage & Propreté",city:"Rueil-Malmaison",zip:"92500",desc:"nettoyage"},
+  {id:"158481955011",name:"Grand-nettoyage Grand-débarras",city:"Drancy",zip:"93700",desc:"nettoyage et débarras"},
+  {id:"158431327454",name:"nettoyage 360",city:"paris",zip:"75018",desc:"société de nettoyage"},
+  {id:"113853677806",name:"Aly Nettoyage",city:"PARIS",zip:"75013",desc:"nettoyeur"},
+  {id:"112870560975",name:"STORNE",city:"Paris",zip:"75018",desc:"nettoyeur"},
+  {id:"77932773585",name:"Nettoyage Xtr'Aisne",city:"Autreville",zip:"02300",desc:"nettoyeur et débarrasseur"},
+  {id:"81455162609",name:"Beci nettoyage",city:"Amberieu en Bugey",zip:"01500",phone:"+33699445817",desc:"nettoyage et débarras"},
+  {id:"129062243556",name:"TEMIZ Propreté",city:"Le Pouzin",zip:"07250",desc:"société de nettoyage"},
+  {id:"143233268933",name:"Nettoyage 07",city:"Aubenas",zip:"07200",desc:"nettoyage et débarras"},
+  {id:"141701246200",name:"SHAYDESS JAJA CLEANUP",city:"Mont-Saint-Aignan",zip:"76130",desc:"nettoyage IDF et Normandie"},
+  {id:"141750844658",name:"Tima services",city:"Boulogne-Billancourt",zip:"92100",desc:"nettoyage"},
+  {id:"77176883412",name:"PRONET SERVICES",city:"Mérignac Cedex",zip:"33701",desc:"Débarrasseur + nettoyeur"},
+  {id:"76622428375",name:"AD ALPES",city:"Grenoble",zip:"38100",website:"adalpes.fr",desc:"5 camions toute la France"},
+  {id:"95968783608",name:"Logis Pur",city:"Angers",zip:"49000",website:"logis-pur.fr",desc:"ménage et services à domicile"},
+  {id:"142438919381",name:"NET 59 - Elodie DUQUESNOY",city:"DOUAI",zip:"59500",desc:"nettoyage 59 et 62"},
+
+  // ménage
+  {id:"263630269648",name:"TRIK3R-COLLECTE",city:"AUCAMVILLE",zip:"31140",desc:"collecte et transport 20m3"},
+  {id:"220184866026",name:"Emmaüs Roanne-Mably",city:"MABLY",zip:"42300",desc:"Emmaus"},
+  {id:"220780655815",name:"Emmaüs Vienne Lyon Sud",city:"PONT-EVEQUE",zip:"38780",desc:"Emmaus"},
+  {id:"220184861888",name:"Emmaüs Saint Etienne",city:"ROCHE-LA-MOLIERRE",zip:"42230",desc:"Emmaus"},
+  {id:"220184856806",name:"Emmaüs Lyon",city:"VENISSIEUX",zip:"69200",desc:"Emmaus"},
+  {id:"220184854746",name:"Emmaüs Saint Paul Les Romans",city:"SAINT-PAUL-LES-ROMANS",zip:"26750",desc:"Emmaus"},
+  {id:"220184853691",name:"EMRA",city:"SAINT-ANDRE-LE-GAZ",zip:"38490",desc:"emmaus"},
+  {id:"220184849612",name:"Emmaüs Bourg en Bresse",city:"SERVAS",zip:"01960",desc:"Emmaüs"},
+  {id:"220560994511",name:"Emmaüs Thonon",city:"THONON",zip:"74200",desc:"Emmaus"},
+  {id:"220184835292",name:"Emmaüs Tarare",city:"TARARE",zip:"69170",desc:"Emmaüs"},
+  {id:"220560986335",name:"Emmaüs Annemasse",city:"CRANVES-SALES",zip:"74380",desc:"Emmaüs"},
+  {id:"220560978154",name:"Emmaüs Etoile sur Rhone",city:"Etoile-sur-Rhône",zip:"26800",desc:"Emmaüs"},
+
+  // immobilier (échantillon)
+  {id:"406099970286",name:"CENTURY 21 Longchamp",city:"NANTES",zip:"44100",phone:"+33240758888",website:"https://www.century21longchamp.com",desc:"AGENCE IMMOBILIERE"},
+  {id:"405133190336",name:"ÉVOLUTION IMMOBILIÈRE",city:"Nice",zip:"06000",desc:"agence immobiliere"},
+  {id:"405125364947",name:"Grand Ours Immobilier",city:"Moulins",zip:"03000",website:"www.grandoursimmo.fr",desc:"AGENCE IMMOBILIERE"},
+  {id:"402073745604",name:"Patricia Gomez Immobilier CASTRES",city:"Castres",zip:"81100",website:"www.patriciagomezimmobilier.com",desc:"AGENCE IMMOBILIERE"},
+  {id:"400321970421",name:"Pouillon Immobilier",city:"Pouillon",zip:"40350",phone:"+33558982388",website:"https://pouillon-immobilier.fr",desc:"AGENCE IMMOBILIERE"},
+  {id:"400266851568",name:"L'Agence de la Ville Rose",city:"Toulouse",zip:"31000",website:"www.lagencedelavillerose.fr",desc:"AGENCE IMMOBILIERE"},
+  {id:"398604900592",name:"Vinel Immobilier",city:"Beaune",zip:"21200",phone:"+33380241540",website:"https://valerievinelimmobilier.com",desc:"AGENCE IMMOBILIERE"},
+  {id:"397967269099",name:"Conseil Rive Gauche Paris 13",city:"Paris",zip:"75013",website:"www.conseilrivegauche.com",desc:"agence immobilière"},
+  {id:"396790391024",name:"MW Immobilier Cap Ferret",city:"Lège-Cap-Ferret",zip:"33970",phone:"+33557708977",website:"https://www.mwimmobilier.fr",desc:"Agence Immobilière"},
+  {id:"394890365121",name:"AGENCE SOTTET IMMOBILIER",city:"Bollène",zip:"84500",phone:"+33490301591",website:"https://sottet-immobilier.com",desc:"Agence Immobilière"},
+  {id:"393800398033",name:"Caranta Immobilier",city:"Sainte-Maxime",zip:"83120",website:"www.lydiecaranta-immobilier.com",desc:"Agence Immobilière"},
+  {id:"393094429903",name:"AMI 83",city:"Toulon",zip:"83000",website:"ami83.fr",desc:"Agence Immobilière"},
+  {id:"390629088483",name:"AGENCE DE L'OCEAN",city:"Pénestin",zip:"56760",website:"www.ocean-immobilier.com",desc:"Agence Immobilière"},
+  {id:"387257280736",name:"Agence du Cap Immobilier",city:"Saint-Raphaël",zip:"83700",website:"www.agenceducap-immobilier.com",desc:"Agence Immobilière"},
+  {id:"385737775306",name:"CENTURY 21 Mont-Blanc Invest Chamonix",city:"Chamonix-Mont-Blanc",zip:"74400",website:"www.century21-mbi-chamonix.com",desc:"Agence Immobilière"},
+  {id:"380455405795",name:"La Comtesse Immobilier",city:"Marseille",zip:"13012",phone:"+33491544800",website:"https://www.lacomtesse.fr",desc:"agence immobilière"},
+  {id:"379296292081",name:"Couleurs Cezanne",city:"Grasse",zip:"06130",phone:"+33492609751",website:"https://cezanne-immobilier.net",desc:"agence immobilière"},
+  {id:"385737768150",name:"Boan Immobilier",city:"Megève",zip:"74120",website:"www.agenceboan.com",desc:"Agence Immobilière"},
+  {id:"386652048630",name:"Guy Hoquet LYON 4",city:"Lyon",zip:"69004",website:"lyon-4.guy-hoquet.com",desc:"Agence Immobilière"},
+  {id:"383368903869",name:"IMMOVANCE",city:"Castelnau-le-Lez",zip:"34170",website:"www.immovance.fr",desc:"AGENCE IMMOBILIER"},
+];
+
+// Classify each company
+function classify(c) {
+  const text = ((c.desc||'') + ' ' + (c.name||'')).toLowerCase();
+  // Priority order
+  if (/nettoyage|nettoyeur|propre|propreté|cleaning|cleango|oclean|nettoye/.test(text) && !/demenag|déménag|debarras|débarras/.test(text)) return 'nettoyage';
+  if (/emmaus|emmaüs/.test(text)) return 'menage';
+  if (/demenag|déménag/.test(text) && /debarras|débarras/.test(text)) return 'demenagement'; // debarras+dem -> dem wins
+  if (/demenag|déménag/.test(text)) return 'demenagement';
+  if (/debarras|débarras|vide.maison|vide maison/.test(text)) return 'debarras';
+  if (/nettoyage|nettoyeur/.test(text)) return 'nettoyage';
+  if (/ménage|menage/.test(text)) return 'menage';
+  if (/agence immo|agence immobil|immobil|immo|real_estate/.test(text) || (c.website||'').includes('immo')) return 'immobilier';
+  return 'demenagement'; // default for transport companies
+}
+
+const CAT = {
+  demenagement: { color:'#4ade80', icon:'🚚', label:'Déménagement', cls:'dem' },
+  debarras:     { color:'#f97316', icon:'📦', label:'Débarras',      cls:'deb' },
+  nettoyage:    { color:'#38bdf8', icon:'🧹', label:'Nettoyage',     cls:'net' },
+  menage:       { color:'#e879f9', icon:'♻️',  label:'Ménage / Emmaus', cls:'men' },
+  immobilier:   { color:'#94a3b8', icon:'🏠', label:'Immobilier',    cls:'imm' },
+};
+
+// City coords cache
+const COORDS = {"paris":[48.8566,2.3522],"nice":[43.7102,7.262],"lyon":[45.764,4.8357],"marseille":[43.2965,5.3698],"toulouse":[43.6047,1.4442],"bordeaux":[44.8378,-0.5792],"nantes":[47.2184,-1.5536],"strasbourg":[48.5734,7.7521],"lille":[50.6292,3.0573],"grenoble":[45.1885,5.7245],"montpellier":[43.6112,3.8767],"rennes":[48.1173,-1.6778],"rouen":[49.4432,1.0993],"toulon":[43.1242,5.928],"dijon":[47.322,5.0415],"angers":[47.4784,-0.5632],"nîmes":[43.8367,4.3601],"villeurbanne":[45.7765,4.8796],"grasse":[43.6559,6.9227],"moulins":[46.5636,3.3327],"castres":[43.6061,2.2394],"courbevoie":[48.8969,2.256],"louveciennes":[48.8671,2.0012],"dieppe":[49.92,1.0783],"gaillard":[46.1877,6.2],"montfermeil":[48.8982,2.5689],"athis-mons":[48.7069,2.396],"ronchin":[50.5963,3.0762],"villejuif":[48.793,2.3659],"nevers":[46.9897,3.1572],"nyons":[44.3607,5.1406],"pouillon":[43.6136,-0.9988],"arbois":[46.9067,5.7743],"aytré":[46.1321,-1.1099],"beaune":[47.0226,4.8383],"tours":[47.3941,0.6848],"l'île-rousse":[42.6318,8.9339],"saint-martin-le-vinoux":[45.204,5.6973],"lège-cap-ferret":[44.7581,-1.1899],"besançon":[47.2378,6.0241],"suresnes":[48.8704,2.2272],"romainville":[48.8867,2.4381],"orange":[44.1373,4.8092],"bollène":[44.2799,4.75],"vincennes":[48.8478,2.4345],"mazan":[44.0598,5.1143],"vallauris":[43.58,7.0523],"châtellerault":[46.8166,0.5418],"clamart":[48.8025,2.2674],"sainte-maxime":[43.3108,6.6374],"saint-vit":[47.1894,5.8153],"pénestin":[47.4907,-2.4799],"arras":[50.2929,2.7766],"eybens":[45.1368,5.747],"alligny-cosne":[47.4098,2.9237],"saint-raphaël":[43.4252,6.7686],"pionsat":[45.9733,2.7017],"songeons":[49.5473,1.8739],"pontault-combault":[48.7923,2.6062],"lectoure":[43.9361,0.622],"serris":[48.8558,2.7789],"annemasse":[46.1939,6.2347],"tarbes":[43.2327,0.0781],"pujaudran":[43.6067,1.1833],"geispolsheim":[48.4872,7.6636],"chamonix-mont-blanc":[45.9237,6.8694],"megève":[45.8574,6.6143],"léguevin":[43.5997,1.2308],"seyssinet-pariset":[45.17,5.6838],"savenay":[47.3559,-1.9445],"voiron":[45.3638,5.5919],"castelnau-le-lez":[43.629,3.9046],"labège":[43.5479,1.5218],"marseillan":[43.3964,3.5358],"saint-herblain":[47.2181,-1.6387],"chuzelles":[45.5397,4.9413],"saint-sébastien-sur-loire":[47.2037,-1.489],"gréoux-les-bains":[43.7617,5.8871],"la grande motte":[43.5632,4.0861],"ars-en-ré":[46.2086,-1.5134],"velizy-villacoublay":[48.782,2.1831],"aubenas":[44.6216,4.3884],"cognac":[45.6963,-0.3294],"fleury":[43.2151,3.182],"laon":[49.5647,3.6245],"romilly-sur-seine":[48.5143,3.7262],"maussane-les-alpilles":[43.7157,4.8648],"antibes":[43.5804,7.1284],"cannes":[43.5528,7.0174],"sausset-les-pins":[43.3302,5.1061],"canet en roussillon":[42.6978,3.0207],"grand-couronne":[49.3686,1.0222],"clermont ferrand":[45.7797,3.0863],"clermont-ferrand":[45.7797,3.0863],"romans-sur-isere":[45.0482,5.0565],"bergesserin":[46.45,4.5667],"bondy":[48.9,2.4827],"saint-etienne":[45.4397,4.3872],"pérenchies":[50.6447,3.0085],"herblay-sur-seine":[49.0,2.1667],"guénin":[47.9167,-2.9167],"cebazat":[45.8333,3.1167],"leguevin":[43.5997,1.2308],"allegre-les-fumades":[44.1833,4.25],"villepinte":[48.9667,2.5333],"nanterre":[48.8961,2.2066],"orleans":[47.9029,1.9039],"l'etrat":[45.46,4.3],"gap":[44.5594,6.0773],"meyreuil":[43.4833,5.5],"saint leu la forêt":[49.0167,2.25],"argenteuil":[48.9469,2.2464],"alfortville":[48.8049,2.4202],"borgo":[42.5667,9.4167],"agen":[44.2028,0.6208],"sevrier":[45.8333,6.1167],"montpellier":[43.6112,3.8767],"strasbourg":[48.5734,7.7521],"ivry-sur-seine":[48.8143,2.385],"creteil":[48.7904,2.4573],"athis-mons":[48.7069,2.396],"orly":[48.7459,2.3959],"tarascon":[43.8056,4.6603],"la ville-aux-dames":[47.4167,0.7667],"vernouillet":[48.9748,1.9658],"vandœuvre-les-nancy":[48.65,6.1667],"henvic":[48.5167,-3.9],"chomerac":[44.7167,4.7],"issy-les-moulineaux":[48.8232,2.2756],"lançon-provence":[43.5833,5.15],"jarnages":[46.1833,2.0833],"sallaumines":[50.4167,2.9167],"saint-genies-de-malgoires":[43.8333,4.25],"amiens":[49.8941,2.2958],"osny":[49.0667,2.0667],"montreuil":[48.8611,2.4442],"montmagny":[49.0,2.25],"romainville":[48.8867,2.4381],"antony":[48.7534,2.3013],"saint-georges-d'orques":[43.5833,3.75],"cabestany":[42.6667,2.9667],"reims":[49.2628,4.0347],"quincieux":[45.9167,4.7167],"la valette du var":[43.1333,5.9833],"beaumont-en-beine":[49.75,3.2333],"troyes":[48.2973,4.0744],"ris orangis":[48.6467,2.4203],"rueil-malmaison":[48.8773,2.1875],"champs-sur-marne":[48.8489,2.6075],"saint-berthevin":[48.05,-0.85],"le cannet":[43.5764,7.017],"saint-priest":[45.6963,5.0962],"les ulis":[48.6833,2.1667],"eaunes":[43.4,1.3167],"champenoux":[48.75,6.3167],"saint-jacques sur darnétal":[49.45,1.1333],"aubervilliers":[48.9147,2.3822],"blagnac":[43.6333,1.3833],"nancy":[48.6937,6.1834],"caumont-l'éventé":[49.1,0.9167],"gradignan":[44.7667,-0.6333],"genève":[46.2022,6.1457],"geneve":[46.2022,6.1457],"plan-les-ouates":[46.1667,6.1167],"meyrin":[46.2167,6.0833],"vaulx-en-velin":[45.7833,4.9167],"saint-saturnin":[48.0167,0.2667],"chambéry":[45.5731,5.9177],"chambery":[45.5731,5.9177],"cébazat":[45.8333,3.1167],"nîmes":[43.8367,4.3601],"macon":[46.3,4.8333],"portet-sur-garonne":[43.5333,1.4],"vaulx-en-velin":[45.7833,4.9167],"fougères":[48.3512,-1.2004],"nouvoitou":[48.0333,-1.5833],"ducos":[14.5667,-61.05],"villeneuve d'ascq":[50.6333,3.1333],"aulnay-sous-bois":[48.9333,2.4833],"bais":[48.1333,-1.25],"portet-sur-garonne":[43.5333,1.4],"chatenay-malabry":[48.7667,2.2833],"tournefeuille":[43.5833,1.3333],"saint-max":[48.7,6.2167],"mably":[46.0833,4.05],"pont-eveque":[45.5333,4.95],"roche-la-molierre":[45.3833,4.2667],"venissieux":[45.7,4.8833],"saint-paul-les-romans":[45.05,5.0833],"saint-andre-le-gaz":[45.5333,5.5167],"servas":[46.1667,5.1333],"thonon":[46.3701,6.4786],"tarare":[45.8833,4.4333],"cranves-sales":[46.2,6.25],"etoile-sur-rhône":[44.8667,4.8667],"aucamville":[43.6667,1.4667],"canet en roussillon":[42.6978,3.0207],"canet-en-roussillon":[42.6978,3.0207],"saint-philbert-de-grand-lieu":[47.05,-1.6333],"beaumont":[43.875,0.9833],"tourrette-levens":[43.8167,7.2667],"vitry-sur-seine":[48.7873,2.3927],"ermenonville-la-grande":[48.3,-1.5],"domloup":[48.0667,-1.55],"vic-le-comte":[45.6333,3.25],"marmagne":[47.0667,2.4833],"ingré":[47.9167,1.8167],"charente":[45.6479,-0.5592],"aulnay-sous-bois":[48.9333,2.4833],"drancy":[48.9278,2.4546],"boulogne-billancourt":[48.8372,2.2401],"mont-saint-aignan":[49.4667,1.0833],"corbeil-essonnes":[48.6144,2.4793],"coudekerque-branche":[51.0319,2.3689],"villeneuve-d'ascq":[50.6333,3.1333],"sotteville-lès-rouen":[49.4167,1.0833],"sotteville les rouen":[49.4167,1.0833],"la penne-sur-huveaune":[43.3167,5.5167],"aix-en-provence":[43.5298,5.4474],"montivilliers":[49.55,0.2],"le havre":[49.4938,0.1077],"perpignan":[42.6887,2.8948],"nîmes":[43.8367,4.3601],"les angles":[43.8333,4.7667],"saint-esteve":[42.7167,2.8667],"st germain cogles":[48.3833,-1.4333],"avignon":[43.9493,4.8055],"ambérieu en bugey":[45.95,5.3667],"amberieu en bugey":[45.95,5.3667],"le pouzin":[44.7167,4.7333],"le mans":[48.0,0.2],"la chapelle-saint-aubin":[48.0167,0.1333],"douai":[50.3667,3.0833],"grigny":[48.6544,2.4027],"montataire":[49.2667,2.4333],"sartrouville":[48.9333,2.1833],"école-valentin":[47.2667,5.9667],"montfermeil":[48.8982,2.5689],"chambery":[45.5731,5.9177],"haute savoie":[46.0667,6.3667],"valence":[44.9333,4.8917],"bordeaux":[44.8378,-0.5792],"uccle":[50.7967,4.3667],"gondponotouvre":[45.65,-0.1667],"dordogne":[45.15,0.7167],"grenoble":[45.1885,5.7245],"roanne":[46.0341,4.0693],"saint-raphaël":[43.4252,6.7686],"saint germain cogles":[48.3833,-1.4333],"bourbourg":[50.95,2.2],"mérignac cedex":[44.8333,-0.65],"merignac":[44.8333,-0.65],"mérignac":[44.8333,-0.65],"hésingue":[47.5667,7.5167],"autreville":[49.3333,3.0833],"poncin":[46.1,5.4],"saint-ouen-sur-seine":[48.9119,2.3334],"senlis":[49.2,2.5833],"vitry-sur-seine":[48.7873,2.3927],"libercourt":[50.5,2.9167],"béziers":[43.3476,3.2159],"pessac":[44.8083,-0.6333],"bayonne":[43.4833,-1.4667],"claira":[42.7333,2.9833],"liévin":[50.4167,2.7833],"tourrette-levens":[43.8167,7.2667],"ingré":[47.9167,1.8167],"marmagne":[47.0667,2.4333],"l'étrat":[45.46,4.3],"plan-d'aups-sainte-baume":[43.3333,5.75],"villepinte":[48.9667,2.5333],"genas":[45.7167,5.0],"issy-les-moulineaux":[48.8232,2.2756],"île-rousse":[42.6318,8.9339],"l île-rousse":[42.6318,8.9339],"saint-herblain":[47.2181,-1.6387]};
+
+let map, allMarkers = [], activeFilters = new Set(['demenagement','debarras','nettoyage','menage','immobilier']), searchTerm='', currentCompanies=[];
+
+function getCoords(c) {
+  const key = (c.city||'').toLowerCase().trim()
+    .replace(/^[ \t]+|[ \t]+$/g,'')
+    .replace(/cedex.*/,'')
+    .trim();
+  return COORDS[key] || null;
+}
+
+function createMarkerHtml(cat) {
+  const {color, icon} = CAT[cat];
+  return `<div style="width:24px;height:24px;background:${color}22;border:2px solid ${color};border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${color}55;"><span style="transform:rotate(45deg);font-size:10px">${icon}</span></div>`;
+}
+
+function openPanel(c) {
+  const cat = classify(c);
+  const info = CAT[cat];
+  document.getElementById('p-icon').textContent = info.icon;
+  document.getElementById('p-icon').style.background = info.color + '22';
+  document.getElementById('p-name').textContent = c.name;
+  const badge = document.getElementById('p-badge');
+  badge.textContent = info.label;
+  badge.style.color = info.color;
+  badge.style.borderColor = info.color;
+  badge.style.background = info.color + '18';
+
+  document.getElementById('p-addr').textContent = [c.address,c.city,c.zip].filter(Boolean).join(', ') || c.city || '—';
+
+  const ph = document.getElementById('pb-phone');
+  if (c.phone) { ph.style.display='flex'; document.getElementById('p-phone').textContent=c.phone; } else ph.style.display='none';
+
+  const wb = document.getElementById('pb-web');
+  if (c.website) {
+    wb.style.display='flex';
+    const url = c.website.startsWith('http') ? c.website : 'https://'+c.website;
+    const el = document.getElementById('p-web');
+    el.href=url; el.textContent=c.website.replace(/^https?:\/\//,'');
+  } else wb.style.display='none';
+
+  const db = document.getElementById('pb-desc');
+  if (c.desc && c.desc.length > 2) {
+    db.style.display='block';
+    document.getElementById('p-desc').textContent = c.desc;
+  } else db.style.display='none';
+
+  document.getElementById('p-hslink').href = `https://app-eu1.hubspot.com/contacts/144126395/record/0-2/${c.id}?utm_source=app_16228553_mcp&utm_medium=ai_agent&utm_campaign=map`;
+  document.getElementById('panel').classList.add('open');
+}
+function closePanel() { document.getElementById('panel').classList.remove('open'); }
+
+function toggleFilter(cat, el) {
+  if (activeFilters.has(cat)) { activeFilters.delete(cat); el.classList.remove('active'); }
+  else { activeFilters.add(cat); el.classList.add('active'); }
+  updateMarkers();
+}
+function doSearch(v) { searchTerm = v.toLowerCase(); updateMarkers(); }
+
+function updateMarkers() {
+  allMarkers.forEach(({marker,company}) => {
+    const cat = classify(company);
+    const show = activeFilters.has(cat) && (!searchTerm || company.name.toLowerCase().includes(searchTerm) || (company.city||'').toLowerCase().includes(searchTerm));
+    if (show && !map.hasLayer(marker)) marker.addTo(map);
+    else if (!show && map.hasLayer(marker)) map.removeLayer(marker);
+  });
+}
+
+async function geocode(city) {
+  const q = encodeURIComponent((city||'')+', France');
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1`);
+    const d = await r.json();
+    if (d[0]) return [parseFloat(d[0].lat), parseFloat(d[0].lon)];
+  } catch(e) {}
+  return null;
+}
+
+async function init() {
+  map = L.map('map', {center:[46.8,2.5],zoom:6});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
+
+  const counts = {demenagement:0,debarras:0,nettoyage:0,menage:0,immobilier:0};
+  let done=0; const total=COMPANIES.length;
+  const bar = document.getElementById('loader-bar');
+  const sub = document.getElementById('loader-sub');
+
+  // deduplicate by id
+  const seen = new Set();
+  const uniq = COMPANIES.filter(c => { if(seen.has(c.id)) return false; seen.add(c.id); return true; });
+
+  for (const c of uniq) {
+    done++;
+    bar.style.width = Math.round(done/uniq.length*100)+'%';
+    sub.textContent = `${done}/${uniq.length} — ${c.city||''}`;
+
+    let coords = getCoords(c);
+    if (!coords) {
+      coords = await geocode(c.city);
+      if (coords) COORDS[(c.city||'').toLowerCase()] = coords;
+      await new Promise(r=>setTimeout(r,120));
+    }
+    if (!coords) continue;
+
+    const cat = classify(c);
+    counts[cat]++;
+    currentCompanies.push(c);
+
+    const jitter = ()=>(Math.random()-.5)*.025;
+    const latlng = [coords[0]+jitter(), coords[1]+jitter()];
+
+    const {color, icon} = CAT[cat];
+    const marker = L.marker(latlng, {
+      icon: L.divIcon({html:createMarkerHtml(cat), iconSize:[24,24], iconAnchor:[12,24], popupAnchor:[0,-24], className:''})
+    });
+
+    const popupHtml = `<div class="popup-inner">
+      <div class="popup-cat" style="color:${color};border-color:${color};background:${color}18">${icon} ${CAT[cat].label}</div>
+      <div class="popup-name">${c.name}</div>
+      <div class="popup-loc">📍 ${c.city||''} ${c.zip||''}</div>
+    </div>
+    <div class="popup-footer">
+      <span class="popup-link" style="color:${color}" onclick="window.__openPanel('${c.id}')">Voir détails →</span>
+    </div>`;
+
+    marker.bindPopup(popupHtml, {maxWidth:220, closeButton:false});
+    marker.addTo(map);
+    allMarkers.push({marker, company:c});
+  }
+
+  window.__openPanel = id => {
+    const c = currentCompanies.find(x=>x.id===id);
+    if (c) openPanel(c);
+  };
+
+  document.getElementById('c-dem').textContent = counts.demenagement;
+  document.getElementById('c-deb').textContent = counts.debarras;
+  document.getElementById('c-net').textContent = counts.nettoyage;
+  document.getElementById('c-men').textContent = counts.menage;
+  document.getElementById('c-imm').textContent = counts.immobilier;
+
+  document.getElementById('loader').style.display='none';
+}
+
+init();
+</script>
+</body>
+</html>
